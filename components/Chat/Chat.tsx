@@ -13,7 +13,11 @@ const Chat: FC<ChatProps> = ({ userId, messages, sendMessage }) => {
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
     const [socket, setSocket] = useState<any>(null);
 
-
+    useEffect(() => {
+        const s = io("http://localhost:8500/chat", { transports: ["websocket"] });
+        setSocket(s);
+        return () => s.close();
+    }, []);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

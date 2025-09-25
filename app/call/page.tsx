@@ -22,10 +22,9 @@ export default function Home() {
     const [time, setTime] = useState<ITime>({ seconds: 0, minutes: 0 });
 
     const audioRef = useRef<HTMLAudioElement>(null);
-    const micTestRef = useRef<HTMLAudioElement>(null);
     const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-    // Запуск / сброс таймера
+    // Таймер
     const startTimer = () => {
         setTime({ minutes: 0, seconds: 0 });
         if (timerRef.current) clearInterval(timerRef.current);
@@ -44,14 +43,15 @@ export default function Home() {
         setTime({ minutes: 0, seconds: 0 });
     };
 
+    // Mute / Unmute
     const toggleMute = () => {
         setMute(prev => {
-            const newMute = !prev;
-            SIPService.setMute(newMute);
-            return newMute;
+            const newMute = !prev; SIPService.setMute(newMute); // Переподключаем аудио элемент, если есть входящий звонок 
+            if ((callState === 'incoming' || callState === 'active') && audioRef.current) { SIPService.onAudioReady(audioRef.current); } return newMute;
         });
     };
 
+    // Проверка доступа к микрофону
     useEffect(() => {
         navigator.mediaDevices.getUserMedia({ audio: true })
             .then(stream => {
@@ -60,9 +60,9 @@ export default function Home() {
             .catch(err => {
                 console.error("❌ Нет доступа к микрофону", err);
             });
-    }, []);;
+    }, []);
 
-
+    // Call events
     useEffect(() => {
         SIPService.onIncomingCall((caller) => {
             setIncomingCaller(caller);
@@ -74,12 +74,9 @@ export default function Home() {
             setPhone("");
             stopTimer();
         });
+    }, []);
 
-        if (audioRef.current) {
-            SIPService.onAudioReady(audioRef.current);
-        }
-    }, [audioRef.current]);
-
+    // сохраняем контакты
     useEffect(() => {
         localStorage.setItem("phones", JSON.stringify(phones));
     }, [phones]);
@@ -91,14 +88,20 @@ export default function Home() {
         if (!phone.trim()) return;
         setCallState('outgoing');
         setPhones((prev) => [...new Set([...prev, parseInt(phone)])]);
-        await SIPService.callOut(phone, audioRef.current as HTMLAudioElement);
+        if (audioRef.current) {
+            await SIPService.callOut(phone, audioRef.current);
+            await audioRef.current.play().catch(err => console.error("Autoplay error:", err));
+        }
         startTimer();
     };
 
     const acceptCall = async () => {
         const invitation = SIPService.getIncomingInvitation();
+        setCallState('active');
+        startTimer();
         if (invitation && audioRef.current) {
             await SIPService.callIn(invitation, audioRef.current);
+            await audioRef.current.play().catch(err => console.error("Autoplay error:", err));
             setCallState('active');
             startTimer();
         }
@@ -136,8 +139,8 @@ export default function Home() {
 
     return (
         <div className="h-dvh w-full flex gap-5 text-white">
+            {/* только один audio */}
             <audio ref={audioRef} autoPlay />
-            <audio ref={micTestRef} autoPlay />
 
             <ChatApp />
 
@@ -262,7 +265,6 @@ export default function Home() {
                     </div>
                 </div>
             </div>
-
         </div>
     );
 }

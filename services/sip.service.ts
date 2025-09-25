@@ -136,12 +136,36 @@ export class SIPService {
         this.subscribeSession(invitation);
 
         try {
+            // Подключаем локальный микрофон без "addTrack"
             await invitation.accept({ sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } } });
             console.log("📞 Входящий звонок принят");
 
-            if (audioElement) this.attachRemoteAudio(audioElement);
+            if (audioElement) {
+                const sdh: any = (invitation as any).sessionDescriptionHandler;
+                if (!sdh) return;
+
+                const pc: RTCPeerConnection = sdh.peerConnection;
+                if (!pc) return;
+
+                // Получаем удалённый аудио трек через getReceivers
+                pc.getReceivers().forEach(receiver => {
+                    if (receiver.track && receiver.track.kind === "audio") {
+                        const remoteStream = new MediaStream([receiver.track]);
+                        audioElement.srcObject = remoteStream;
+                        audioElement.play().catch(err => console.error(err));
+                        this.isAudioAttached = true;
+                    }
+                });
+
+                // Подписка на ontrack на всякий случай
+                pc.ontrack = (event) => {
+                    audioElement.srcObject = event.streams[0];
+                    audioElement.play().catch(err => console.error(err));
+                    this.isAudioAttached = true;
+                };
+            }
         } catch (err) {
-            console.error("Ошибка при принятии входящего звонка:", err);
+            console.error("Ошибка входящего звонка:", err);
         }
     }
 
@@ -203,11 +227,9 @@ export class SIPService {
         if (this.currentSession) {
             const sdh: any = (this.currentSession as any).sessionDescriptionHandler;
             if (sdh?.peerConnection) {
-                sdh.peerConnection.getSenders().forEach((sender: RTCRtpSender) => {
+                sdh.peerConnection.getSenders().forEach(sender => {
                     if (sender.track?.kind === "audio" && sender.track !== audioTrack) {
-                        sender.replaceTrack(audioTrack).catch((err: unknown) => {
-                            console.error(err);
-                        });
+                        sender.replaceTrack(audioTrack).catch(err => console.error(err));
                     }
                 });
             }
